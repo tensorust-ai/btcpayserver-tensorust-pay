@@ -1,0 +1,57 @@
+@using BTCPayServer.Abstractions.Extensions
+@using BTCPayServer.Plugins.TensorustPay
+@using Microsoft.AspNetCore.Mvc.Rendering
+@using Microsoft.AspNetCore.Mvc.TagHelpers
+@model TensorustPaySettings
+@{
+    ViewData.SetActivePage("TensorustPay", "TensorustPay", "Tensorust Pay");
+    var assets = TensorustPayAsset.Catalog.Select(a => new SelectListItem(a.Name, a.Key, (Model.Assets ?? Array.Empty<string>()).Contains(a.Key)));
+}
+
+<form method="post">
+    <div class="sticky-header d-sm-flex align-items-center justify-content-between">
+        <h2 class="mb-0">@ViewData["Title"]</h2>
+        <div class="d-flex gap-3 mt-3 mt-sm-0">
+            <button type="submit" class="btn btn-primary" id="Save">Save</button>
+        </div>
+    </div>
+
+    <partial name="_StatusMessage" />
+
+    <p class="text-secondary">
+        Customers who hold USDT, USDC, ETH, SOL, BNB or TRX (on Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain,
+        Avalanche, Solana or Tron) get a single-use address for the exact amount. <a href="https://relay.link" target="_blank" rel="noreferrer noopener">Relay</a>'s
+        protocol converts the payment and sends bitcoin to the invoice's own on-chain address, so BTCPay Server sees an
+        ordinary bitcoin payment. Nobody else holds the funds. Payments too small or too large are refunded to the customer.
+    </p>
+    <p class="text-secondary">
+        Fee: Tensorust LLC charges 0.85% of each converted payment. It is part of the amount the customer is asked to send,
+        together with network and routing costs; the invoice receives the full bitcoin amount. The checkout shows the amount before the customer pays.
+        <a href="https://qstate.tensorust.com/pay/terms.html" target="_blank" rel="noreferrer noopener">Terms</a>
+    </p>
+    <div class="alert alert-warning" role="alert">
+        Conversions take from about a minute (stablecoins) to a few minutes. Set the store's invoice expiration to 30 minutes or more.
+        Your store needs on-chain bitcoin enabled; Lightning-only invoices cannot be paid this way.
+    </div>
+
+    <div class="row">
+        <div class="col-xl-8 col-xxl-constrain">
+            <div class="form-group">
+                <div class="d-flex align-items-center">
+                    <input asp-for="Enabled" type="checkbox" class="btcpay-toggle me-2" />
+                    <label asp-for="Enabled" class="form-label mb-0 me-1">Enable Tensorust Pay at checkout</label>
+                </div>
+            </div>
+            <div class="form-group">
+                <label asp-for="Assets" class="form-label">Coins to offer (none selected offers all)</label>
+                <select asp-for="Assets" asp-items="assets" multiple class="form-select" style="min-height: 320px;"></select>
+            </div>
+            <div class="form-group">
+                <div class="d-flex align-items-center">
+                    <input asp-for="ShowAssetsAsPaymentMethods" type="checkbox" class="btcpay-toggle me-2" />
+                    <label asp-for="ShowAssetsAsPaymentMethods" class="form-label mb-0 me-1">Show each coin as its own payment method</label>
+                </div>
+            </div>
+        </div>
+    </div>
+</form>

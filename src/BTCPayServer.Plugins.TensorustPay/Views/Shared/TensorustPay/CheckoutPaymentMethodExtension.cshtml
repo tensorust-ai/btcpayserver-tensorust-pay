@@ -1,0 +1,22 @@
+@using BTCPayServer.Plugins.TensorustPay
+@inject TensorustPayService TensorustPayService
+@model BTCPayServer.Models.InvoicingModels.CheckoutModel
+@{
+    const string id = "TensorustPay";
+    var settings = await TensorustPayService.GetSettings(Model.StoreId);
+    var hasOnChain = Model.AvailablePaymentMethods.Any(m => m.PaymentMethodId.ToString() == "BTC-CHAIN");
+}
+@if (settings?.Enabled is true && hasOnChain)
+{
+    if (settings.ShowAssetsAsPaymentMethods)
+    {
+        foreach (var asset in settings.OfferedAssets())
+        {
+            <a href="#tp_@asset.Key" class="btcpay-pill m-0 payment-method" :class="{ active: pmId === '@id' && window.tensorustPayAsset === '@asset.Key' }" v-on:click.prevent="() => { window.tensorustPayAsset = '@asset.Key'; changePaymentMethod('@id'); }">@asset.Name</a>
+        }
+    }
+    else
+    {
+        <a href="#@id" class="btcpay-pill m-0 payment-method" :class="{ active: pmId === '@id' }" v-on:click.prevent="() => { window.tensorustPayAsset = null; changePaymentMethod('@id'); }">Other coins</a>
+    }
+}

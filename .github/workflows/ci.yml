@@ -1,0 +1,48 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test-pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build the plugin (Release, as Plugin Builder does)
+        run: dotnet build src/BTCPayServer.Plugins.TensorustPay/BTCPayServer.Plugins.TensorustPay.csproj -c Release
+      - name: Unit tests
+        run: dotnet test --project tests/BTCPayServer.Plugins.TensorustPay.Tests/BTCPayServer.Plugins.TensorustPay.Tests.csproj
+      - name: The asset catalog matches the live Tensorust Pay API
+        run: |
+          curl -fsS https://qstate.tensorust.com/api/pay/assets -o assets.json
+          node -e '
+            const live = Object.fromEntries(require("./assets.json").assets.map(a => [a.key, a]));
+            const src = require("fs").readFileSync("src/BTCPayServer.Plugins.TensorustPay/TensorustPayAsset.cs", "utf8");
+            const ours = [...src.matchAll(/new\("([a-z]+-[a-z]+)", "([A-Z]+)", "([a-z]+)", "([^"]+)"/g)];
+            if (!ours.length) throw new Error("no catalog entries parsed");
+            for (const [, key, symbol, chain, token] of ours) {
+              const a = live[key];
+              if (!a) throw new Error(`${key} is not offered by the API`);
+              if (a.symbol !== symbol || a.chain !== chain || a.token !== token) throw new Error(`${key} differs from the API: ${JSON.stringify(a)}`);
+            }
+            console.log(`${ours.length} catalog entries match the API`);
+          '
+      - name: Pack the plugin (.btcpay)
+        run: |
+          dotnet run --project submodules/btcpayserver/BTCPayServer.PluginPacker/BTCPayServer.PluginPacker.csproj -c Release -- \
+            src/BTCPayServer.Plugins.TensorustPay/bin/Release/net10.0 BTCPayServer.Plugins.TensorustPay dist
+          find dist -type f
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BTCPayServer.Plugins.TensorustPay
+          path: dist

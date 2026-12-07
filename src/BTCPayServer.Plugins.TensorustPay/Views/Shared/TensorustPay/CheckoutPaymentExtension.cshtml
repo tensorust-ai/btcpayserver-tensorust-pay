@@ -1,0 +1,137 @@
+@using BTCPayServer.Plugins.TensorustPay
+@inject TensorustPayService TensorustPayService
+@model BTCPayServer.Models.InvoicingModels.CheckoutModel
+@{
+    var settings = await TensorustPayService.GetSettings(Model.StoreId);
+    var assets = settings?.OfferedAssets().Select(a => new { key = a.Key, name = a.Name, symbol = a.Symbol, refundRequired = a.RefundAddressRequired }).ToList();
+    var depositUrl = Url.Content($"~/plugins/tensorust-pay/invoices/{Uri.EscapeDataString(Model.InvoiceId)}/deposit");
+    var statusUrl = Url.Content("~/plugins/tensorust-pay/deposits/");
+}
+@if (settings?.Enabled is true)
+{
+    <template id="tensorust-pay-checkout-template">
+        <div class="payment-box">
+            <div v-if="!deposit">
+                <p class="text-center">Pay with a coin you hold. You get an address for the exact amount, and the payment is converted to bitcoin for this invoice.</p>
+                <div class="form-group">
+                    <label class="form-label" for="tp-asset">Coin and network</label>
+                    <select id="tp-asset" class="form-select" v-model="asset">
+                        <option v-for="a in assets" :key="a.key" :value="a.key">{{ a.name }}</option>
+                    </select>
+                </div>
+                <div class="form-group" v-if="selected">
+                    <label class="form-label" for="tp-refund">Your {{ selected.name }} address for refunds{{ selected.refundRequired ? '' : ' (optional)' }}</label>
+                    <input id="tp-refund" class="form-control" v-model.trim="refundTo" autocomplete="off" spellcheck="false" />
+                    <div class="form-text" v-if="!selected.refundRequired">Without one, refunds go back to the sending address. Send from a wallet you control, not from an exchange.</div>
+                </div>
+                <p v-if="error" class="text-danger">{{ error }}</p>
+                <button type="button" class="btn btn-primary rounded-pill w-100" :disabled="loading || !selected" v-on:click="createDeposit">
+                    {{ loading ? 'Getting an address...' : 'Get payment address' }}
+                </button>
+            </div>
+            <div v-else>
+                <p class="text-center">Send exactly <strong>{{ deposit.sell.amount_formatted }} {{ deposit.sell.symbol }}</strong> on {{ chainName }}, once, to:</p>
+                <div class="d-flex justify-content-center mb-3" v-if="hasQr">
+                    <qrcode :value="deposit.deposit.address" tag="svg" :options="{ width: 211, margin: 1 }"></qrcode>
+                </div>
+                <div class="input-group mb-2">
+                    <input class="form-control" readonly :value="deposit.deposit.address" />
+                    <button type="button" class="btn btn-secondary" v-on:click="copy(deposit.deposit.address)">{{ copied ? 'Copied' : 'Copy' }}</button>
+                </div>
+                <p class="text-secondary small">
+                    Includes Tensorust Pay's {{ deposit.fee.percent }} fee<span v-if="deposit.fee.usd"> (about ${{ deposit.fee.usd.toFixed(2) }})</span> and network costs.
+                    A different amount is refunded. The invoice updates when the bitcoin arrives, usually within a few minutes.
+                </p>
+                <p class="text-center fw-semibold" v-if="progress">{{ progress }}</p>
+                <button type="button" class="btn btn-link w-100" v-on:click="reset">Choose another coin</button>
+            </div>
+            <p class="text-secondary small text-center mb-0">Conversion by <a href="https://qstate.tensorust.com/pay/" target="_blank" rel="noreferrer noopener">Tensorust Pay</a> on Relay. <a href="https://qstate.tensorust.com/pay/terms.html" target="_blank" rel="noreferrer noopener">Terms</a></p>
+        </div>
+    </template>
+    <script>
+        Vue.component("TensorustPayCheckout", {
+            template: "#tensorust-pay-checkout-template",
+            props: ["model"],
+            components: window.VueQrcode ? { qrcode: window.VueQrcode } : {},
+            data () {
+                const assets = @Safe.Json(assets);
+                return {
+                    assets,
+                    asset: window.tensorustPayAsset || (assets[0] && assets[0].key),
+                    refundTo: "",
+                    deposit: null,
+                    error: null,
+                    loading: false,
+                    progress: null,
+                    copied: false,
+                    timer: null,
+                    hasQr: !!window.VueQrcode,
+                    retriedActivation: false,
+                };
+            },
+            computed: {
+                selected () { return this.assets.find(a => a.key === this.asset); },
+                chainName () { return this.selected ? this.selected.name.replace(/^[A-Z]+ on /, "") : ""; },
+            },
+            created () {
+                const self = this;
+                this.pick = setInterval(() => {
+                    if (window.tensorustPayAsset && window.tensorustPayAsset !== self.asset && !self.deposit) self.asset = window.tensorustPayAsset;
+                }, 300);
+            },
+            beforeDestroy () { clearInterval(this.pick); clearInterval(this.timer); },
+            methods: {
+                async createDeposit () {
+                    this.loading = true;
+                    this.error = null;
+                    try {
+                        const r = await fetch(@Safe.Json(depositUrl), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ asset: this.asset, refundTo: this.refundTo || null }) });
+                        const j = await r.json().catch(() => ({}));
+                        if (r.status === 409 && j.code === "activate-onchain" && !this.retriedActivation) {
+                            // The invoice's on-chain bitcoin address is created when that method is first shown: show it, then retry.
+                            this.retriedActivation = true;
+                            const parent = this.$parent;
+                            parent.paymentMethodId = "BTC-CHAIN";
+                            await parent.fetchData();
+                            parent.paymentMethodId = "TensorustPay";
+                            return await this.createDeposit();
+                        }
+                        if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+                        this.deposit = j;
+                        this.poll();
+                    } catch (e) {
+                        this.error = e.message;
+                    } finally {
+                        this.loading = false;
+                    }
+                },
+                poll () {
+                    clearInterval(this.timer);
+                    const check = async () => {
+                        if (!this.deposit) return;
+                        try {
+                            const r = await fetch(@Safe.Json(statusUrl) + encodeURIComponent(this.deposit.deposit.address));
+                            const j = await r.json();
+                            const d = (j.deposits || [])[0];
+                            if (!d) return;
+                            this.progress = d.status === "success" ? "Converted. Waiting for the bitcoin payment to confirm on this invoice."
+                                : /refund/.test(d.status) || d.status === "failure" ? "The deposit could not be converted and is being refunded."
+                                : "Deposit received. Converting to bitcoin...";
+                        } catch (e) { /* keep polling */ }
+                    };
+                    check();
+                    this.timer = setInterval(check, 10000);
+                },
+                reset () {
+                    clearInterval(this.timer);
+                    this.deposit = null;
+                    this.progress = null;
+                    this.error = null;
+                },
+                async copy (text) {
+                    try { await navigator.clipboard.writeText(text); this.copied = true; setTimeout(() => this.copied = false, 1500); } catch (e) { /* clipboard unavailable */ }
+                },
+            },
+        });
+    </script>
+}

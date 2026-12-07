@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/btcpayserver/">
+    <Project Path="submodules/btcpayserver/BTCPayServer.Abstractions/BTCPayServer.Abstractions.csproj" />
+    <Project Path="submodules/btcpayserver/BTCPayServer.Client/BTCPayServer.Client.csproj" />
+    <Project Path="submodules/btcpayserver/BTCPayServer.Common/BTCPayServer.Common.csproj" />
+    <Project Path="submodules/btcpayserver/BTCPayServer.Data/BTCPayServer.Data.csproj" />
+    <Project Path="submodules/btcpayserver/BTCPayServer.Rating/BTCPayServer.Rating.csproj" />
+    <Project Path="submodules/btcpayserver/BTCPayServer/BTCPayServer.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/BTCPayServer.Plugins.TensorustPay/BTCPayServer.Plugins.TensorustPay.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BTCPayServer.Plugins.TensorustPay.Tests/BTCPayServer.Plugins.TensorustPay.Tests.csproj" />
+  </Folder>
+</Solution>
